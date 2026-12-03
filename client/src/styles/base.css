@@ -5,13 +5,11 @@ html,
 body {
   margin: 0;
 }
-
 body {
   font: 16px/1.6 var(--font);
   color: var(--text);
   background: var(--bg);
 }
-
 img {
   max-width: 100%;
   height: auto;
@@ -27,6 +25,10 @@ a {
   color: inherit;
   text-decoration: none;
 }
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
 
 .app {
   min-height: 100dvh;
@@ -37,12 +39,23 @@ a {
   flex: 1;
   padding-block: 1.5rem;
 }
-
 .container {
   width: min(92vw, 1100px);
   margin-inline: auto;
 }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 
+/* Header (mobile first) */
 .site-header {
   position: sticky;
   top: 0;
@@ -55,21 +68,36 @@ a {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
   padding-block: 0.75rem;
 }
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   font-weight: 700;
   font-size: 1.2rem;
   color: var(--brand);
 }
+.nav-toggle {
+  display: inline-flex;
+  background: none;
+  border: 0;
+  padding: 0.25rem;
+  color: var(--text);
+  cursor: pointer;
+}
 .nav {
-  display: flex;
-  flex-wrap: wrap;
+  display: none;
+  flex-direction: column;
+  width: 100%;
   gap: 0.25rem;
+  padding-top: 0.5rem;
+}
+.nav--open {
+  display: flex;
 }
 .nav a {
-  padding: 0.35rem 0.7rem;
+  padding: 0.5rem 0.75rem;
   border-radius: 8px;
 }
 .nav a:hover {
@@ -80,9 +108,16 @@ a {
   color: #fff;
 }
 
-:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
+@media (min-width: 700px) {
+  .nav-toggle {
+    display: none;
+  }
+  .nav {
+    display: flex;
+    flex-direction: row;
+    width: auto;
+    padding-top: 0;
+  }
 }
 
 .site-footer {

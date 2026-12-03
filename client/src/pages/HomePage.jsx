@@ -1,79 +1,60 @@
-
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { getRecipes } from "../api/recipes";
+import useRecipes from "../hooks/useRecipes";
+import { toggleFavorite } from "../services/recipeService";
+import SearchBar from "../components/recipes/SearchBar";
+import CategoryFilter from "../components/recipes/CategoryFilter";
+import RecipeGrid from "../components/recipes/RecipeGrid";
+import EmptyState from "../components/ui/EmptyState";
 
-function HomePage() {
-  const [recipes, setRecipes] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+export default function HomePage() {
+  const { recipes, loading, error, reload } = useRecipes();
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("All");
 
-  // Fetch recipes when the page loads
-  useEffect(() => {
-    async function fetchRecipes() {
-      try {
-        setLoading(true);
-        setError("");
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return recipes.filter((r) => {
+      const okCategory = category === "All" || r.category === category;
+      const okText =
+        !q ||
+        r.title.toLowerCase().includes(q) ||
+        r.ingredients.some((i) => i.name.toLowerCase().includes(q));
+      return okCategory && okText;
+    });
+  }, [recipes, query, category]);
 
-        const data = await getRecipes();
-        setRecipes(Array.isArray(data) ? data : []);
-      } catch (err) {
-        setError(err.message || "Failed to load recipes.");
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    fetchRecipes();
-  }, []);
-
-  if (loading) {
-    return <p>Loading recipes...</p>;
-  }
-
-  if (error) {
-    return <p role="alert">Error: {error}</p>;
+  async function handleFavorite(id) {
+    await toggleFavorite(id);
+    reload();
   }
 
   return (
-    <main>
-      <h1>Discover Recipes</h1>
-      <p>Find your next favorite meal!</p>
-
-      <div>
-        <Link to="/recipes/new">Add a Recipe</Link>
+    <section>
+      <div className="page-head">
+        <h1>Recipes</h1>
+        <Link to="/recipes/new" className="btn">
+          Add recipe
+        </Link>
       </div>
+      <SearchBar value={query} onChange={setQuery} />
+      <CategoryFilter value={category} onChange={setCategory} />
 
-      {recipes.length === 0 ? (
-        <p>No recipes yet. Add your first recipe!</p>
-      ) : (
-        <section>
-          <h2>All Recipes</h2>
-
-          <div className="recipe-list">
-            {recipes.map((recipe) => (
-              <article key={recipe.id} className="recipe-card">
-                <h3>
-                  <Link to={`/recipes/${recipe.id}`}>
-                    {recipe.name}
-                  </Link>
-                </h3>
-
-                <p>{recipe.description}</p>
-                <p>Category: {recipe.category}</p>
-                <p>Cooking time: {recipe.cooking_time} minutes</p>
-                <p>Servings: {recipe.servings}</p>
-
-                <Link to={`/recipes/${recipe.id}`}>
-                  View Recipe
-                </Link>
-              </article>
-            ))}
-          </div>
-        </section>
+      {loading && <p>Loading recipes...</p>}
+      {error && (
+        <p role="alert" className="error">
+          Could not load recipes: {error}
+        </p>
       )}
-    </main>
+      {!loading && !error && filtered.length === 0 && (
+        <EmptyState
+          title="No recipes found"
+          text="Try another search or category, or add a new recipe."
+        />
+      )}
+      {!loading && !error && filtered.length > 0 && (
+        <RecipeGrid recipes={filtered} onToggleFavorite={handleFavorite} />
+      )}
+    </section>
   );
 }
-
-export default HomePage;

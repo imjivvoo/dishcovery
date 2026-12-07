@@ -30,6 +30,8 @@ const ready = new Promise((resolve, reject) => {
         description TEXT,
         category TEXT NOT NULL,
         instructions TEXT NOT NULL,
+        prep_time INTEGER NOT NULL DEFAULT 0 CHECK (prep_time >= 0),
+        cook_time INTEGER NOT NULL DEFAULT 0 CHECK (cook_time >= 0),
         cooking_time INTEGER NOT NULL CHECK (cooking_time > 0),
         servings INTEGER NOT NULL CHECK (servings > 0),
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -99,14 +101,68 @@ const ready = new Promise((resolve, reject) => {
     `;
 
     db.exec(schema, (error) => {
-      if (error) {
-        console.error("Database initialization failed:", error.message);
-        return reject(error);
+  if (error) {
+    console.error("Database initialization failed:", error.message);
+    return reject(error);
+  }
+
+  db.all("PRAGMA table_info(recipes)", (error, columns) => {
+    if (error) return reject(error);
+
+    const columnNames = columns.map((column) => column.name);
+
+    const addPrepTime = !columnNames.includes("prep_time");
+    const addCookTime = !columnNames.includes("cook_time");
+
+    const migrations = [];
+
+    const addImageUrl = !columnNames.includes("image_url");
+
+    if (addImageUrl) {
+      migrations.push(
+        "ALTER TABLE recipes ADD COLUMN image_url TEXT"
+      );
+    }
+
+    if (addPrepTime) {
+      migrations.push(
+        "ALTER TABLE recipes ADD COLUMN prep_time INTEGER NOT NULL DEFAULT 0"
+      );
+    }
+
+    if (addCookTime) {
+      migrations.push(
+        "ALTER TABLE recipes ADD COLUMN cook_time INTEGER NOT NULL DEFAULT 0"
+      );
+    }
+
+    const runMigration = (index) => {
+      if (index >= migrations.length) {
+        if (addCookTime) {
+          db.run(
+            "UPDATE recipes SET cook_time = cooking_time WHERE cook_time = 1",
+            (error) => {
+              if (error) return reject(error);
+              console.log("All database tables are ready.");
+              resolve();
+            }
+          );
+        } else {
+          console.log("All database tables are ready.");
+          resolve();
+        }
+        return;
       }
 
-      console.log("All database tables are ready.");
-      resolve();
-    });
+      db.run(migrations[index], (error) => {
+        if (error) return reject(error);
+        runMigration(index + 1);
+      });
+    };
+
+    runMigration(0);
+  });
+});
   });
 });
 

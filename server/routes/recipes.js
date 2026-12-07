@@ -35,8 +35,25 @@ function run(sql, params = []) {
   });
 }
 
+async function ensureAnonymousClient(clientId) {
+  if (
+    typeof clientId !== "string" ||
+    clientId.length < 10 ||
+    clientId.length > 100
+  ) {
+    throw new Error("Invalid client ID.");
+  }
+
+  await run(
+    `INSERT INTO anonymous_clients (id)
+     VALUES (?)
+     ON CONFLICT(id) DO NOTHING`,
+    [clientId]
+  );
+}
+
 // Get a recipe with its ingredients
-async function getRecipeById(id) {
+async function getRecipeById(id, clientId = null) {
   const recipe = await get(
     `SELECT * FROM recipes WHERE id = ?`,
     [id]
@@ -53,6 +70,18 @@ async function getRecipeById(id) {
      ORDER BY ingredients.name`,
     [id]
   );
+
+  recipe.isFavorite = false;
+
+  if (clientId) {
+    const favorite = await get(
+      `SELECT id FROM favorites
+       WHERE client_id = ? AND recipe_id = ?`,
+      [clientId, id]
+    );
+
+    recipe.isFavorite = Boolean(favorite);
+  }
 
   return recipe;
 }
@@ -85,6 +114,8 @@ async function saveIngredients(recipeId, ingredients) {
 router.get("/", async (req, res) => {
   try {
     await ready;
+    const clientId = req.get("X-Client-Id");
+    if (clientId) await ensureAnonymousClient(clientId);
 
     const recipes = await all(
       `SELECT * FROM recipes ORDER BY created_at DESC`
@@ -100,6 +131,18 @@ router.get("/", async (req, res) => {
          ORDER BY ingredients.name`,
         [recipe.id]
       );
+
+      recipe.isFavorite = false;
+
+      if (clientId) {
+        const favorite = await get(
+          `SELECT id FROM favorites
+          WHERE client_id = ? AND recipe_id = ?`,
+          [clientId, recipe.id]
+        );
+
+        recipe.isFavorite = Boolean(favorite);
+      }
     }
 
     res.json(recipes);
@@ -113,6 +156,8 @@ router.get("/", async (req, res) => {
 router.get("/:id", async (req, res) => {
   try {
     await ready;
+    const clientId = req.get("X-Client-Id");
+    if (clientId) await ensureAnonymousClient(clientId);  
 
     const id = Number(req.params.id);
 
@@ -120,7 +165,7 @@ router.get("/:id", async (req, res) => {
       return res.status(400).json({ error: "Invalid recipe ID." });
     }
 
-    const recipe = await getRecipeById(id);
+    const recipe = await getRecipeById(id, clientId);
 
     if (!recipe) {
       return res.status(404).json({ error: "Recipe not found." });
@@ -153,18 +198,23 @@ router.post("/", async (req, res) => {
 
     try {
       const result = await run(
-        `INSERT INTO recipes
-         (name, description, category, instructions, cooking_time, servings)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [
-          data.name,
-          data.description,
-          data.category,
-          data.instructions,
-          data.cooking_time,
-          data.servings,
-        ]
-      );
+      `INSERT INTO recipes
+      (name, description, category, instructions,
+        image_url, prep_time, cook_time, cooking_time, servings)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        data.name,
+        data.description,
+        data.category,
+        data.instructions,
+        data.image_url ?? "",
+        data.prep_time,
+        data.cook_time,
+        data.cooking_time,
+        data.servings,
+      ]
+    );
+
 
       await saveIngredients(result.lastID, data.ingredients);
       await run("COMMIT");
@@ -216,26 +266,34 @@ router.put("/:id", async (req, res) => {
     await run("BEGIN TRANSACTION");
 
     try {
+      
       await run(
         `UPDATE recipes
-         SET name = ?,
-             description = ?,
-             category = ?,
-             instructions = ?,
-             cooking_time = ?,
-             servings = ?,
-             updated_at = CURRENT_TIMESTAMP
-         WHERE id = ?`,
+        SET name = ?,
+            description = ?,
+            category = ?,
+            instructions = ?,
+            image_url = ?,
+            prep_time = ?,
+            cook_time = ?,
+            cooking_time = ?,
+            servings = ?,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?`,
         [
           data.name,
           data.description,
           data.category,
           data.instructions,
+          data.image_url ?? "",
+          data.prep_time,
+          data.cook_time,
           data.cooking_time,
           data.servings,
           id,
         ]
       );
+
 
       await run(
         `DELETE FROM recipe_ingredients WHERE recipe_id = ?`,
@@ -255,6 +313,62 @@ router.put("/:id", async (req, res) => {
   } catch (error) {
     console.error("Update recipe error:", error.message);
     res.status(500).json({ error: "Failed to update recipe." });
+  }
+});
+
+// Toggle favorite status
+router.patch("/:id/favorite", async (req, res) => {
+  try {
+    await ready;
+
+    const id = Number(req.params.id);
+    const clientId = req.get("X-Client-Id");
+
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: "Invalid recipe ID." });
+    }
+
+    if (!clientId) {
+      return res.status(400).json({ error: "Client ID is required." });
+    }
+
+    await ensureAnonymousClient(clientId);
+
+    const recipe = await get(
+      `SELECT id FROM recipes WHERE id = ?`,
+      [id]
+    );
+
+    if (!recipe) {
+      return res.status(404).json({ error: "Recipe not found." });
+    }
+
+    const existingFavorite = await get(
+      `SELECT id FROM favorites
+       WHERE client_id = ? AND recipe_id = ?`,
+      [clientId, id]
+    );
+
+    if (existingFavorite) {
+      await run(
+        `DELETE FROM favorites
+         WHERE client_id = ? AND recipe_id = ?`,
+        [clientId, id]
+      );
+    } else {
+      await run(
+        `INSERT INTO favorites (client_id, recipe_id)
+         VALUES (?, ?)`,
+        [clientId, id]
+      );
+    }
+
+    const updatedRecipe = await getRecipeById(id, clientId);
+
+    res.json(updatedRecipe);
+  } catch (error) {
+    console.error("Toggle favorite error:", error.message);
+    res.status(500).json({ error: "Failed to toggle favorite." });
   }
 });
 
